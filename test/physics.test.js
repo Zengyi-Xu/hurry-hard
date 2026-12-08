@@ -30,8 +30,8 @@ test('sweeping extends range and can fight the curl', () => {
     maxTime: 80,
     sweep: (state, t) => (t < 4 ? { depth: 1, line: 1, lineDir: 1 } : null),
   }).stone;
-  assert.ok(swept.y > plain.y + 2.0, `swept ${swept.y} vs ${plain.y}`);
-  assert.ok(swept.x > plain.x + 1.0, `curl ${swept.x} vs ${plain.x}`);
+  assert.ok(swept.y > plain.y + 1.5, `swept ${swept.y} vs ${plain.y}`);
+  assert.ok(swept.x > plain.x + 0.7, `curl ${swept.x} vs ${plain.x}`);
 });
 
 test('sweep line nudges the stone to the requested side', () => {

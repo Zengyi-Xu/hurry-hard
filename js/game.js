@@ -1,7 +1,8 @@
 /*
  * HURRY HARD — game flow and input.
  *
- * P1: Q/W/O/P legs, A/D aim trim, SPACE release.
+ * P1: O extends the slide leg, Q pushes once from the hack, W tucks the back
+ *     leg, P brakes; A/D trim aim; SPACE releases.
  * P2: F weight sweep.
  * P3: J/L line sweep.
  */
@@ -350,6 +351,10 @@
           this.beginDeliveryResult("hog");
           return;
         }
+        if (release.reason === "early") {
+          this.audio.tick();
+          return;
+        }
       }
 
       rig.update(dt, this.keys);
@@ -426,7 +431,7 @@
         detail:
           reason === "fallen"
             ? "两个关节同时罢工。石头没有被扔出去。"
-            : "出手太晚，石头跟着人一起越过了 hog line。",
+            : "出手太晚，石头在出手前就越过了 hog line。",
       };
     }
 

@@ -612,9 +612,9 @@
           n: "01",
           title: "THE SLIDER",
           cn: "P1 · 关节操作",
-          keys: "Q W / O P",
-          body: "交替蹬腿把身体推出去。A / D 修剪瞄准，空格出手。",
-          sub: "Alternate the legs. Aim with A/D. Release with SPACE.",
+          keys: "O → Q / W",
+          body: "先按 O 伸滑行腿，再按 Q 蹬一次，W 收后腿滑行；P 屈膝刹车。A/D 瞄准，空格出手。",
+          sub: "Extend with O, push once with Q, tuck with W, brake with P. Aim with A/D. Release with SPACE.",
         },
         {
           n: "02",
@@ -860,7 +860,7 @@
       );
 
       this.line(cx + 44, cy + 430, cx + cw - 44, cy + 430, "rgba(5,5,5,0.18)", 1);
-      this.text("P1  Q / W / O / P  ·  A / D  ·  SPACE", cx + 44, cy + 464, {
+      this.text("P1  O → Q → W  ·  A / D  ·  SPACE", cx + 44, cy + 464, {
         size: 11,
         weight: 700,
         font: F.mono,
@@ -977,9 +977,9 @@
       // hack
       ctx.save();
       ctx.translate(camX, 0);
-      this.rect(108, ground - 42, 34, 42, C.paper2, C.ink, 1.6);
-      this.hatch(112, ground - 37, 26, 32, 7, C.ink, 0.3);
-      this.text("HACK", 106, ground + 22, {
+      this.rect(126, ground - 42, 34, 42, C.paper2, C.ink, 1.6);
+      this.hatch(130, ground - 37, 26, 32, 7, C.ink, 0.3);
+      this.text("HACK", 124, ground + 22, {
         size: 8,
         weight: 700,
         color: C.dim,
@@ -1035,8 +1035,76 @@
       const pose = rig.getPose();
       this.drawAthlete(pose, game, camX, 1);
 
+      // contextual one-push coach
+      const keysNow = game.keys || {};
+      if (!rig.pushUsed) {
+        const frontSet = clamp((-rig.hipR - 0.55) / 0.5, 0, 1);
+        const holdingO = !!keysNow.o && frontSet > 0.65;
+        this.roundRect(40, 188, 292, 58, 3, C.ink, null);
+        this.text(holdingO ? "Q / PUSH ONCE" : "HOLD O / EXTEND", 56, 213, {
+          size: 15,
+          weight: 900,
+          font: F.display,
+          color: C.black,
+        });
+        this.text(
+          holdingO ? "前腿已伸出，现在按 Q 蹬一次" : "先把滑行腿伸出去，再蹬一次",
+          56,
+          233,
+          { size: 9, weight: 500, color: "rgba(5,5,5,0.62)" }
+        );
+      } else if (rig.contactL && !keysNow.w && rig.vx > 40) {
+        const pulse = 0.65 + Math.sin(t * 7) * 0.35;
+        this.roundRect(40, 188, 292, 58, 3, C.paper, C.ink, 1.2);
+        this.text("W / TUCK BACK LEG", 56, 213, {
+          size: 14,
+          weight: 900,
+          font: F.display,
+          color: C.ink,
+          alpha: pulse,
+        });
+        this.text("后脚还在拖冰，收腿才能保住速度", 56, 233, {
+          size: 9,
+          weight: 500,
+          color: C.dim,
+        });
+      }
+
+      if (rig.pushMissed > 0.05) {
+        this.text("PUSH MISSED / 后脚不在 hack", 40, 270, {
+          size: 9,
+          weight: 800,
+          color: C.ink,
+          alpha: clamp(rig.pushMissed * 2, 0, 1),
+        });
+      }
+      if (rig.earlyFlash > 0.05) {
+        this.text("TOO EARLY / 再滑一点", 40, 270, {
+          size: 9,
+          weight: 800,
+          color: C.ink,
+          alpha: clamp(rig.earlyFlash * 2, 0, 1),
+        });
+      }
+      if (rig.pushFlash > 0.02) {
+        const a = clamp(rig.pushFlash / 0.55, 0, 1);
+        this.text("PUSH!", rig.x + camX - 110, 470, {
+          size: 54,
+          weight: 900,
+          font: F.display,
+          color: C.ink,
+          alpha: a,
+        });
+        this.text(
+          `${Math.round(rig.pushPower)} / SET ${Math.round(rig.pushQuality * 100)}%`,
+          rig.x + camX - 104,
+          500,
+          { size: 10, weight: 700, font: F.mono, color: C.dim, alpha: a }
+        );
+      }
+
       // release prompt
-      const inReleaseZone = rig.x > 820;
+      const inReleaseZone = rig.x > rig.o.releaseZoneX;
       const canRelease = rig.x < rig.o.hogX - 6 && !rig.fallen;
       if (canRelease && inReleaseZone) {
         const pulse = 0.6 + Math.sin(t * 7) * 0.4;
@@ -1114,7 +1182,7 @@
         this.text(
           isFall
             ? "关节，不听使唤。"
-            : "出手太晚。石头和人都过线了。",
+            : "出手太晚。石头在出手前就越线了。",
           50,
           486,
           { size: 19, weight: 500, color: C.dim }
@@ -1138,10 +1206,19 @@
       const x0 = 40;
       const x1 = 1064;
       const y = 110;
-      const u = clamp((rig.x - rig.o.startX) / (rig.o.hogX - rig.o.startX), 0, 1);
+      const u = clamp(
+        (rig.x + rig.o.stoneOffset - rig.o.startX) /
+          (rig.o.hogX - rig.o.startX),
+        0,
+        1
+      );
       this.line(x0, y, x1, y, C.line, 1);
-      // release zone
-      const rz0 = x0 + ((820 - rig.o.startX) / (rig.o.hogX - rig.o.startX)) * (x1 - x0);
+      // release zone, measured at the stone rather than the body
+      const rz0 =
+        x0 +
+        ((rig.o.releaseZoneX + rig.o.stoneOffset - rig.o.startX) /
+          (rig.o.hogX - rig.o.startX)) *
+          (x1 - x0);
       this.line(rz0, y - 4, rz0, y + 4, C.ink, 2);
       this.line(x1, y - 8, x1, y + 8, C.ink, 2);
       this.text("HACK", x0, y - 10, { size: 7, weight: 700, color: C.dim2 });
@@ -1156,16 +1233,23 @@
         weight: 700,
         color: C.ink,
       });
-      this.circle(x0 + u * (x1 - x0), y, 5, C.ink, C.paper, 1.5);
+      const stoneMarker = x0 + u * (x1 - x0);
+      this.circle(stoneMarker, y, 5, C.ink, C.paper, 1.5);
+      this.text("STONE", stoneMarker, y + 16, {
+        size: 6,
+        weight: 700,
+        color: C.dim2,
+        align: "center",
+      });
 
-      const speed = rig.vx / 560;
+      const speed = rig.vx / rig.o.maxSpeed;
       this.text(`${Math.round(speed * 100)}%`, 40, 148, {
         size: 24,
         weight: 900,
         font: F.display,
         color: C.ink,
       });
-      this.text(`PUSH / 预计出手 ${rig.currentV0().toFixed(2)} m/s`, 42, 164, {
+      this.text(`${rig.pushUsed ? "GLIDE" : "ONE PUSH"} / 预计出手 ${rig.currentV0().toFixed(2)} m/s`, 42, 164, {
         size: 8,
         weight: 700,
         color: C.dim,
@@ -1203,17 +1287,17 @@
       const by = y + 22;
       const cap = 28;
 
-      this.text("P1 / SLIDER", 20, y + 14, {
+      this.text("P1 / ONE PUSH", 20, y + 14, {
         size: 8,
         weight: 800,
         color: C.dim,
       });
       this.keycap(20, by, cap, cap, "Q", "蹬", !!keys.q);
       this.keycap(52, by, cap, cap, "W", "收", !!keys.w);
-      this.keycap(92, by, cap, cap, "O", "蹬", !!keys.o);
-      this.keycap(124, by, cap, cap, "P", "收", !!keys.p);
-      this.text("左腿", 20, y + 70, { size: 8, weight: 600, color: C.dim2 });
-      this.text("右腿", 92, y + 70, { size: 8, weight: 600, color: C.dim2 });
+      this.keycap(92, by, cap, cap, "O", "伸", !!keys.o);
+      this.keycap(124, by, cap, cap, "P", "刹", !!keys.p);
+      this.text("后腿", 20, y + 70, { size: 8, weight: 600, color: C.dim2 });
+      this.text("滑行腿", 92, y + 70, { size: 8, weight: 600, color: C.dim2 });
 
       this.line(170, y + 12, 170, H - 8, C.line2, 1);
       this.text("AIM / 瞄准", 188, y + 14, {
@@ -1236,7 +1320,7 @@
         color: C.dim,
       });
       this.keycap(310, by, 150, cap, "SPACE", "出手 / RELEASE", !!keys.space, true);
-      this.text("越靠近 hog line，力量越足", 310, y + 70, {
+      this.text("Q 只有一次；出手前收好后腿", 310, y + 70, {
         size: 8,
         weight: 600,
         color: C.dim2,
@@ -1262,7 +1346,7 @@
         color: C.dim,
       });
 
-      this.text("交替蹬腿，别把两条腿同时蹬出去。", 512, y + 70, {
+      this.text("O 前伸 → Q 蹬一次 → W 收后腿 → P 刹车", 512, y + 70, {
         size: 8,
         weight: 500,
         color: C.dim2,
@@ -1481,7 +1565,7 @@
         this.roundRect(-24, -8, 46, 16, 5, ink, null);
         // sole
         this.line(-21, 7, 20, 7, paper, 2);
-        if (leg.side === "L") {
+        if (leg.side === "R") {
           this.line(-20, 8.5, 20, 8.5, paper, 1);
           this.text("SLIDER", 0, 1, {
             size: 5,

@@ -129,14 +129,17 @@
     const line = clamp(Number(s.line) || 0, 0, 1);
     const lineDir = Math.sign(Number(s.lineDir) || 0);
 
+    // Sweep strengths are tuned for the game's 3.4x time compression:
+    // one second of held sweep should add a useful amount of distance,
+    // not the four seconds of physical sliding that pass in that second.
     const frictionScale = clamp(
-      1 - 0.5 * depth - 0.17 * line - 0.06 * Math.min(depth, line),
-      0.28,
+      1 - 0.16 * depth - 0.05 * line - 0.02 * Math.min(depth, line),
+      0.72,
       1
     );
     const curlScale = clamp(
-      1 - 0.28 * depth - 0.38 * line,
-      0.15,
+      1 - 0.08 * depth - 0.12 * line,
+      0.6,
       1
     );
 
@@ -166,7 +169,7 @@
         // Asymmetric sweep nudge. Small enough to assist the line, not teleport it.
         if (lineDir !== 0 && line > 0.01) {
           const speedFactor = clamp(oldSpeed / 2.0, 0.25, 1);
-          stone.vx += lineDir * 0.042 * line * speedFactor * dt;
+          stone.vx += lineDir * 0.018 * line * speedFactor * dt;
         }
       }
 

@@ -1,11 +1,12 @@
 /*
  * HURRY HARD — the QWOP-ish delivery rig.
  *
- * The curler is a small articulated puppet with two two-link legs. Q/W and
- * O/P drive the left and right hip/knee. Kicking a planted leg backwards
- * pushes the whole body along the ice. The body has no full rigid-body solver,
- * but joints are simulated with springs and every push is generated from the
- * actual foot velocity and contact, so timing and alternating legs matter.
+ * The curler is a small articulated puppet with two two-link legs. O extends
+ * the front/slider leg, Q drives the back leg against the hack exactly once,
+ * W tucks the back leg, and P bends the front knee as a brake. The single
+ * push is what sets the weight; after that the body glides on the slider.
+ * The body has no full rigid-body solver, but joints are simulated with
+ * springs and the push is gated by the back foot actually being on the hack.
  *
  * Coordinates are in stage pixels. The renderer uses the pose returned by
  * getPose(); no drawing happens here.
@@ -26,23 +27,34 @@
 
   const DEFAULTS = Object.freeze({
     groundY: 792, // ankle line
-    startX: 152,
+    startX: 230,
     hogX: 1040,
+    hackX: 142,
+    releaseZoneX: 620,
+    stoneOffset: 160,
     legUpper: 88,
     legLower: 90,
     torsoLen: 118,
     headRadius: 24,
-    baseHip: -0.56,
-    baseKnee: 1.1,
-    kickHip: 0.4,
-    kickKnee: 0.02,
-    tuckHip: -0.92,
-    tuckKnee: 1.63,
+    // Back leg: the gripper foot in the hack.
+    backHip: 0.2,
+    backKnee: 0.7,
+    pushHip: 0.52,
+    pushKnee: 0.02,
+    tuckHip: 0.78,
+    tuckKnee: 1.48,
+    // Front leg: the slider foot that carries the slide.
+    frontHip: -0.75,
+    frontKnee: 0.3,
+    lungeHip: -0.95,
+    lungeKnee: 0.45,
+    brakeHip: -0.78,
+    brakeKnee: 1.15,
     hipStiffness: 128,
     hipDamping: 17,
     kneeStiffness: 132,
     kneeDamping: 18,
-    maxSpeed: 560,
+    maxSpeed: 620,
   });
 
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -62,10 +74,10 @@
       this.x = o.startX;
       this.vx = 0;
       this.elapsed = 0;
-      this.hipL = o.baseHip;
-      this.hipR = o.baseHip;
-      this.kneeL = o.baseKnee;
-      this.kneeR = o.baseKnee;
+      this.hipL = o.backHip;
+      this.hipR = o.frontHip;
+      this.kneeL = o.backKnee;
+      this.kneeR = o.frontKnee;
       this.hipVelL = 0;
       this.hipVelR = 0;
       this.kneeVelL = 0;
@@ -79,6 +91,13 @@
       this.hogFoul = false;
       this.lastPush = 0;
       this.pushPulse = { L: 0, R: 0 };
+      this.pushUsed = false;
+      this.pushPower = 0;
+      this.pushQuality = 0;
+      this.pushFlash = 0;
+      this.pushMissed = 0;
+      this.earlyFlash = 0;
+      this.prevQ = false;
       this.spray = [];
       this.contactL = true;
       this.contactR = true;
@@ -105,13 +124,17 @@
       this.elapsed += dt;
 
       // --- joints -------------------------------------------------------
-      const target = (kick, tuck) => {
-        if (tuck) return { hip: o.tuckHip, knee: o.tuckKnee };
-        if (kick) return { hip: o.kickHip, knee: o.kickKnee };
-        return { hip: o.baseHip, knee: o.baseKnee };
-      };
-      const tl = target(inp.q, inp.w);
-      const tr = target(inp.o, inp.p);
+      // L is the back / gripper leg. R is the front / slider leg.
+      const backTarget = inp.w
+        ? { hip: o.tuckHip, knee: o.tuckKnee }
+        : inp.q
+        ? { hip: o.pushHip, knee: o.pushKnee }
+        : { hip: o.backHip, knee: o.backKnee };
+      const frontTarget = inp.p
+        ? { hip: o.brakeHip, knee: o.brakeKnee }
+        : inp.o
+        ? { hip: o.lungeHip, knee: o.lungeKnee }
+        : { hip: o.frontHip, knee: o.frontKnee };
 
       const spring = (value, vel, targetValue, stiffness, damping) => {
         vel += (targetValue - value) * stiffness * dt - vel * damping * dt;
@@ -120,16 +143,16 @@
       };
 
       [this.hipL, this.hipVelL] = spring(
-        this.hipL, this.hipVelL, tl.hip, o.hipStiffness, o.hipDamping
+        this.hipL, this.hipVelL, backTarget.hip, o.hipStiffness, o.hipDamping
       );
       [this.kneeL, this.kneeVelL] = spring(
-        this.kneeL, this.kneeVelL, tl.knee, o.kneeStiffness, o.kneeDamping
+        this.kneeL, this.kneeVelL, backTarget.knee, o.kneeStiffness, o.kneeDamping
       );
       [this.hipR, this.hipVelR] = spring(
-        this.hipR, this.hipVelR, tr.hip, o.hipStiffness, o.hipDamping
+        this.hipR, this.hipVelR, frontTarget.hip, o.hipStiffness, o.hipDamping
       );
       [this.kneeR, this.kneeVelR] = spring(
-        this.kneeR, this.kneeVelR, tr.knee, o.kneeStiffness, o.kneeDamping
+        this.kneeR, this.kneeVelR, frontTarget.knee, o.kneeStiffness, o.kneeDamping
       );
 
       this.hipL = clamp(this.hipL, -1.25, 0.9);
@@ -139,10 +162,8 @@
 
       // --- leg geometry -------------------------------------------------
       const leg = (hip, knee) => {
-        const hipX = 0;
-        const hipY = 0;
-        const kneeX = hipX - Math.sin(hip) * o.legUpper;
-        const kneeY = hipY + Math.cos(hip) * o.legUpper;
+        const kneeX = -Math.sin(hip) * o.legUpper;
+        const kneeY = Math.cos(hip) * o.legUpper;
         const shinAngle = hip + knee;
         const footX = kneeX - Math.sin(shinAngle) * o.legLower;
         const footY = kneeY + Math.cos(shinAngle) * o.legLower;
@@ -151,8 +172,8 @@
       const l = leg(this.hipL, this.kneeL);
       const r = leg(this.hipR, this.kneeR);
 
-      // Put the lowest foot on the ice. This gives a bobbing pelvis and keeps
-      // the contact/support state honest.
+      // The lowest foot defines the pelvis height, so the puppet bobs
+      // naturally as it loads, pushes and settles onto the slider.
       const lowest = Math.max(l.footY, r.footY);
       const ankleY = o.groundY - 10;
       this.pelvisY = ankleY - lowest;
@@ -162,40 +183,48 @@
       this.contactL = lowest - l.footY < 4;
       this.contactR = lowest - r.footY < 4;
 
-      // --- push ---------------------------------------------------------
-      let push = 0;
-      const pushLeg = (contact, footX, hipVel, kneeVel) => {
-        if (!contact) return 0;
-        if (footX > -10) return 0; // must actually be behind the hips
-        const hipDrive = Math.max(0, hipVel);
-        const kneeDrive = Math.max(0, -kneeVel);
-        if (hipDrive < 0.12 && kneeDrive < 0.12) return 0;
-        return hipDrive * 0.95 + kneeDrive * 0.5;
-      };
-      const pl = pushLeg(this.contactL, l.footX, this.hipVelL, this.kneeVelL);
-      const pr = pushLeg(this.contactR, r.footX, this.hipVelR, this.kneeVelR);
-      push = pl + pr;
-
-      if (push > 0) {
-        const impulse = push * 86 * dt;
-        this.vx += impulse;
-        this.lastPush = Math.min(1, this.lastPush + dt * 8);
-        if (pl > 0) this.pushPulse.L = 1;
-        if (pr > 0) this.pushPulse.R = 1;
-        if (pl > 0 && this.contactL) this.emitSpray(this.footL, -1);
-        if (pr > 0 && this.contactR) this.emitSpray(this.footR, 1);
-      } else {
-        this.lastPush = Math.max(0, this.lastPush - dt * 3);
+      // --- the one push -------------------------------------------------
+      const wasQ = this.prevQ;
+      this.prevQ = !!inp.q;
+      if (inp.q && !wasQ && !this.pushUsed) {
+        const footOnHack =
+          this.contactL && Math.abs(this.footL.x - o.hackX) < 30;
+        if (footOnHack && !inp.w) {
+          // Preparing the front leg with O is what makes the push powerful.
+          const frontSet = clamp((-this.hipR - 0.55) / 0.5, 0, 1);
+          this.pushQuality = frontSet;
+          this.pushPower =
+            350 + frontSet * 170 + clamp(this.kneeL, 0, 1) * 30;
+          this.vx = this.pushPower;
+          this.pushUsed = true;
+          this.pushFlash = 0.55;
+          this.pushPulse.L = 1;
+          this.emitSpray(this.footL, -1);
+          this.emitSpray(this.footL, -1);
+          this.emitSpray(this.footL, -1);
+        } else {
+          this.pushMissed = 0.5;
+        }
       }
-      this.pushPulse.L = Math.max(0, this.pushPulse.L - dt * 4);
-      this.pushPulse.R = Math.max(0, this.pushPulse.R - dt * 4);
+      this.pushFlash = Math.max(0, this.pushFlash - dt);
+      this.pushMissed = Math.max(0, this.pushMissed - dt);
+      this.earlyFlash = Math.max(0, this.earlyFlash - dt);
+      this.pushPulse.L = Math.max(0, this.pushPulse.L - dt * 2.2);
+      this.pushPulse.R = Math.max(0, this.pushPulse.R - dt * 3);
 
-      // --- friction / drag ---------------------------------------------
-      const contactCount = (this.contactL ? 1 : 0) + (this.contactR ? 1 : 0);
-      const drag = 0.38 + 0.16 * contactCount;
+      // --- glide / drag -------------------------------------------------
+      // One push, then friction. Dragging the back foot or braking with P
+      // costs speed quickly.
+      let drag = 0.06;
+      if (this.pushUsed && this.contactL && !inp.w) drag += 0.45;
+      if (inp.p) drag += 0.18;
+      if (!this.pushUsed) this.vx = 0;
       this.vx -= this.vx * drag * dt;
       this.vx = clamp(this.vx, 0, o.maxSpeed);
       this.x += this.vx * dt;
+      this.lastPush = this.pushUsed
+        ? Math.min(1, this.lastPush + dt * 5)
+        : Math.max(0, this.lastPush - dt * 3);
 
       // --- aim ----------------------------------------------------------
       const aimRate = 1.55;
@@ -204,12 +233,13 @@
       this.aim = clamp(this.aim, -1, 1);
 
       // --- balance ------------------------------------------------------
+      const contactCount = (this.contactL ? 1 : 0) + (this.contactR ? 1 : 0);
       let drain = 0;
-      if (this.hipL > 0.02 && this.hipR > 0.02) drain += 28;
-      if (this.kneeL > 1.4 && this.kneeR > 1.4) drain += 34;
-      if (this.hipL < -0.86 && this.hipR < -0.86) drain += 20;
+      if (this.pushUsed && this.contactL && !inp.w) drain += 11;
+      if (this.pushUsed && this.vx > 240 && this.hipR > -0.66) drain += 14;
+      if (inp.p) drain += 7;
       if (Math.abs(this.aim) > 0.9) drain += 9;
-      if (this.vx > 500 && contactCount === 0) drain += 20;
+      if (this.pushUsed && contactCount === 0) drain += 18;
 
       if (drain > 0) {
         this.stability -= drain * dt;
@@ -224,7 +254,7 @@
       }
 
       // --- rules --------------------------------------------------------
-      if (this.x > o.hogX) {
+      if (this.x + o.stoneOffset > o.hogX) {
         this.hogFoul = true;
         this.vx *= 0.55;
       }
@@ -261,7 +291,7 @@
     }
 
     currentV0() {
-      return 1.42 + (this.vx / this.o.maxSpeed) * 1.22;
+      return 1.36 + (this.vx / this.o.maxSpeed) * 1.3;
     }
 
     estimateRange() {
@@ -283,8 +313,12 @@
       if (this.fallen) {
         return { ok: false, reason: "fallen", label: "WIPEOUT" };
       }
-      if (this.x > this.o.hogX - 6) {
+      if (this.x + this.o.stoneOffset > this.o.hogX - 6) {
         return { ok: false, reason: "hog", label: "HOG LINE VIOLATION" };
+      }
+      if (this.x < this.o.releaseZoneX) {
+        this.earlyFlash = 0.6;
+        return { ok: false, reason: "early", label: "TOO EARLY" };
       }
       const v0 = this.currentV0();
       const angle = this.aim * 0.082;
@@ -320,7 +354,7 @@
         y: shoulder.y - Math.cos(lean) * 34,
       };
       const stone = {
-        x: this.x + 102,
+        x: this.x + o.stoneOffset,
         y: o.groundY - 18,
       };
       const hand = {
@@ -354,6 +388,12 @@
         backHand,
         aim: this.aim,
         stability: this.stability,
+        pushUsed: this.pushUsed,
+        pushPower: this.pushPower,
+        pushQuality: this.pushQuality,
+        pushFlash: this.pushFlash,
+        pushMissed: this.pushMissed,
+        earlyFlash: this.earlyFlash,
         fallen: this.fallen,
         fallAngle: this.fallTime * 4.2,
         legs: [

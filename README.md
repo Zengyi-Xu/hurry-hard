@@ -1,0 +1,165 @@
+# HURRY HARD / 冰壶乱斗
+
+一个 **三个人挤在同一块键盘上** 的 QWOP 式冰壶小游戏初稿。
+
+![开场](screenshots/intro.png)
+
+> 石头是简单的，腿不是。  
+> The stone is the easy part. The legs are not.
+
+玩家 1 用四个键控制一个关节不太听使唤的冰壶选手，靠交替蹬腿把自己和石头推出去；玩家 2 和 玩家 3 变成两名刷冰队友，一个负责把石头刷得更远，一个负责把线路刷回来。
+
+- **P1 / THE SLIDER**：QWOP 蹬冰 + 瞄准 + 出手
+- **P2 / THE WEIGHT**：按 `F` 刷力度
+- **P3 / THE LINE**：按 `J` / `L` 刷路线
+- 一局 3 颗石头，按离 skip 的扫帚标记的距离得分，满分 15。
+
+![出手](screenshots/delivery.png)
+
+## 运行
+
+不用安装依赖，也不用构建。
+
+```bash
+# 最简单：直接用浏览器打开
+open index.html
+
+# 或者起一个本地静态服务器
+cd curling-qwop
+python3 -m http.server 8000
+# 浏览器打开 http://localhost:8000
+```
+
+建议用桌面浏览器，窗口比例 16:10；画面会按窗口大小自动缩放。  
+`file://` 直接打开也可以运行（已用 Chromium 验证）。
+
+## 操作
+
+| 玩家 | 按键 | 作用 |
+| --- | --- | --- |
+| P1 | `Q` / `W` | 左腿蹬冰 / 收腿 |
+| P1 | `O` / `P` | 右腿蹬冰 / 收腿 |
+| P1 | `A` / `D` | 把瞄准线往左 / 右修剪 |
+| P1 | `Space` | 出手；也在各个界面里继续 / 跳过 |
+| P2 | 按住 `F` | 刷力度：降低摩擦，让石头走得更远 |
+| P3 | 按住 `J` / `L` | 往左 / 往右刷线路，同时压一点 curl |
+| 任意 | `M` | 静音 / 取消静音 |
+| 任意 | `R` | 最终结算页重新开始（空格也可以） |
+
+### 一球流程
+
+1. **BRIEF**：看这一球的 target、目标深度和 curl 方向。
+2. **DELIVERY**：交替按 `Q/O` 蹬冰。不要两条腿同时蹬出去，会摔。  
+   越靠 hog line 出手，力量越足；但人带着石头一起过线就犯规。
+3. **SWEEP**：石头滑行时，P2 和 P3 按住各自的键刷冰。  
+   两个人都刷会有 `SYNC +` 加成，但体力会掉得更快。
+4. **RESULT**：按离扫帚标记的距离给分。
+
+### 计分
+
+| 离 target | 分数 | 评价 |
+| --- | --- | --- |
+| ≤ 0.15 m | 5 | BUTTON |
+| ≤ 0.60 m | 3 | DRAW |
+| ≤ 1.20 m | 2 | IN THE HOUSE |
+| ≤ 1.83 m | 1 | EDGE OF THE HOUSE |
+| 更远 | 0 | — |
+| 没到 hog line / 出界 | 0 | HOG / OUT |
+
+3 球累计，满分 15。成绩会存到 `localStorage` 里。
+
+![刷冰](screenshots/sweep.png)
+
+## 关于物理
+
+石头运动部分参考了 [DigitalCurling](https://github.com/digitalcurling/DigitalCurling) 的 **FCV1（Friction-CurlVelocity v1）** 模型，把
+[`simulator_fcv1.cpp`](https://github.com/digitalcurling/DigitalCurling/blob/main/src/simulator/src/fcv1/simulator_fcv1.cpp)
+里的运动公式移植成了纯 JS（`js/physics.js`）：
+
+```text
+纵向减速度:
+a(v) = -(0.00200985 / (v + 0.06385782) + 0.00626286) * 9.80665
+
+横向曲率:
+yawRate(v) = sign(ω) * 0.00820 * v^(-0.8)
+
+角速度衰减:
+dω/dt = -0.025 / max(v, 0.001)
+```
+
+每帧按固定小步长积分，并保留了这些真实尺寸：
+
+- 冰壶半径：`0.145 m`
+- hog line：`32.004 m`
+- tee line：`38.405 m`
+- house 半径：`1.829 m`
+- 冰面宽度：`4.75 m`
+
+在 `2.4 m/s` 出手、无刷冰时，这版代码会滑行约 `38.2 m`，横向 curl 约 `2.1 m`，和原模型一致。
+
+### 与原引擎的差异
+
+- **没有碰撞**：原版用 Box2D 做多壶碰撞；这个初稿一次只模拟一颗石头，所以省略了碰撞。
+- **刷冰是游戏化近似**：原 FCV1 不包含刷冰。这里用“降低纵向摩擦 + 压制 curl + 横向微推”来近似，参数是为了让 P2 / P3 的操作有明确、可读的影响，不是严格的实验模型。
+- **时间压缩**：真实一球约 25–30 秒；游戏里按 `3.4×` 时间推进，保持手感。
+- **出手起点被抽象成 y=0**：QWOP 的蹬冰距离和真实 30 多米助跑不是一比一，重点在操作节奏，而不是复刻完整 delivery。
+
+## 文件结构
+
+```text
+curling-qwop/
+├── index.html
+├── package.json
+├── css/style.css
+├── js/
+│   ├── physics.js      # FCV1 物理移植、预测、计分
+│   ├── delivery.js     # QWOP 关节/蹬冰/平衡/瞄准
+│   ├── audio.js        # WebAudio 合成音效
+│   ├── renderer.js     # 全部黑白 Canvas 绘制
+│   └── game.js         # 状态机、输入、三球流程
+├── test/
+│   ├── physics.test.js
+│   └── delivery.test.js
+├── screenshots/
+└── THIRD_PARTY_NOTICES.md
+```
+
+## 测试
+
+```bash
+node --test test/*.test.js
+```
+
+测试覆盖：
+
+- FCV1 参考轨迹（2.4 m/s 的 range / curl）
+- 正旋与逆旋方向
+- 刷冰对距离和线路的影响
+- 计分与 foul
+- QWOP 交替蹬腿、同时蹬腿摔倒、hog line、瞄准
+- 预测 range 的单调性
+
+## 已知限制 / 下一步
+
+这是初稿，优先把“三个人一台电脑互相甩锅”的感觉做出来。可以继续加：
+
+1. **多壶碰撞**：把 Box2D 的圆-圆碰撞也移植进来，支持打甩、传击和真正的 end 计分。
+2. **对手队 / AI**：目前只有一队 3 颗石头；可以加一个会打 draw 的 AI，或者本地双队。
+3. **更清楚的力度反馈**：现在用“无后续刷冰的预测落点”做辅助；可以加一个更直观的“力度窗口”或 skip 的喊话。
+4. **冰面随机性**：加入每球略微变化的摩擦 / pebble，让预测不是完全精确。
+5. **角色动画**：现在的关节是弹簧 + 两段腿的简化模型，可以换成真正的刚体 / 约束求解，摔得更有物理感。
+6. **美术与音效**：目前全部程序化黑白；之后可以加手绘线稿、观众声、扫帚摩擦声层次。
+7. **移动端 / 手柄**：现在需要键盘；可以做触屏按钮或手柄映射。
+
+## 截图
+
+![结算](screenshots/result.png)
+![最终结算](screenshots/final.png)
+
+## Credits
+
+- 冰壶物理模型：[DigitalCurling](https://github.com/digitalcurling/DigitalCurling) / [DigitalCurling4-Server](https://github.com/digitalcurling/DigitalCurling4-Server) · MIT License · Copyright (c) 2022–2026 UEC Takeshi Ito Laboratory
+- 本原型由 HURRY HARD 小项目编写；代码可自由修改、拆解、继续做。
+- 字体使用系统字体（Arial Black / Helvetica Neue / PingFang SC / Songti SC），没有额外字体依赖。
+
+完整第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

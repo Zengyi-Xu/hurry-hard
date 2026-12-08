@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>HURRY HARD — 冰壶乱斗</title>
+    <meta
+      name="description"
+      content="一个三人同键盘的 QWOP 式冰壶小游戏。控制关节蹬冰、出手，再让两个队友刷冰控制力度和路线。"
+    />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <main id="stage" aria-label="HURRY HARD 冰壶游戏">
+      <canvas
+        id="game"
+        width="1440"
+        height="900"
+        tabindex="0"
+        aria-label="游戏画面。按空格开始。"
+      >
+        你的浏览器不支持 Canvas。
+      </canvas>
+    </main>
+    <div id="grain" aria-hidden="true"></div>
+    <div id="vignette" aria-hidden="true"></div>
+
+    <script src="js/physics.js"></script>
+    <script src="js/delivery.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/game.js"></script>
+  </body>
+</html>

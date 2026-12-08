@@ -119,9 +119,18 @@ curling-qwop/
 │   ├── audio.js        # WebAudio 合成音效
 │   ├── renderer.js     # 全部黑白 Canvas 绘制
 │   └── game.js         # 状态机、输入、三球流程
+├── bots/
+│   ├── steady-hand.js
+│   └── panic-button.js
+├── lib/
+│   └── headless-game.js
+├── scripts/
+│   ├── run-bot.js
+│   └── duel.js
 ├── test/
 │   ├── physics.test.js
-│   └── delivery.test.js
+│   ├── delivery.test.js
+│   └── headless.test.js
 ├── screenshots/
 └── THIRD_PARTY_NOTICES.md
 ```
@@ -140,6 +149,84 @@ node --test test/*.test.js
 - 计分与 foul
 - 单次蹬冰、二次 Q 无效、O 预伸、W 收腿、hog line、瞄准
 - 预测 range 的单调性
+- 无头 bot 对局：同 seed 可复现、三球完整流程、零操作 bot 得 0 分
+
+## 脚本对战 / Bot duel
+
+游戏现在带一个 **headless match harness**：不启动浏览器，直接复用 `DeliveryRig`、FCV1 石头物理、刷冰体力和计分规则。bot 只能像玩家一样返回按键状态，不能直接改石头位置或分数。
+
+```bash
+# 跑一个 bot，查看三颗石头的逐球结果和总分
+node scripts/run-bot.js bots/steady-hand.js --seed 2026
+
+# 两个 bot 用同一个 seed / 同一组 target 对打
+node scripts/duel.js bots/steady-hand.js bots/panic-button.js --seed 2026
+
+# 也可以用 npm scripts
+npm run bot -- bots/steady-hand.js --seed 2026
+npm run duel -- bots/steady-hand.js bots/panic-button.js --seed 2026
+```
+
+当前 baseline（seed `2026`）：
+
+| bot | 总分 | 三球累计距离（tie-break） |
+| --- | --- | --- |
+| `steady-hand` | **15 / 15** | **0.39 m** |
+| `panic-button` | 0 / 15 | 297.00 m |
+
+`steady-hand` 是完整示例：它会在 O 伸展后单次 Q 蹬冰，滑行时用 W 收后腿，按目标反解瞄准，再用 F/J/L 把预测落点修到 target。`panic-button` 是故意写得很笨的陪练。
+
+### Bot 接口
+
+在 `bots/` 里新建一个文件，例如 `bots/your-name.js`：
+
+```js
+module.exports = {
+  name: "your-name",
+  author: "your-name",
+  createBot() {
+    return {
+      reset(shot) {
+        // shot = { shotIndex, target: {x, y}, spinSign, seed }
+      },
+      act(state) {
+        // 返回和键盘一样的按键状态
+        return {
+          o: false, q: false, w: false, p: false,
+          a: false, d: false, space: false,
+          f: false, j: false, l: false,
+        };
+      },
+    };
+  },
+};
+```
+
+每个 tick 调用一次 `act(state)`，频率是 120 Hz：
+
+- `state.phase`：`"delivery"` 或 `"sweep"`
+- `state.target` / `state.spinSign` / `state.shotIndex`
+- `state.delivery`：`x`, `stoneX`, `vx`, `v0`, `aim`, `hipR`, `frontSet`, `pushUsed`, `pushQuality`, `stability`, `releaseZoneX`, `hogX`, `canRelease`
+- `state.stone`：`x`, `y`, `vx`, `vy`, `speed`
+- `state.sweep`：`depth`, `line`, `depthStamina`, `lineStamina`, `lineDir`
+- 可以直接 `require("../js/physics.js")` 做轨迹预测（`steady-hand` 就是这么做的）
+
+规则：
+
+- 同一 seed 下两个 bot 拿到完全相同的 target 和 spin。
+- 石头在手里越过 hog line、出界、摔跤、没到 hog line，都是 0 分。
+- 先比总分；同分时比三球累计离 target 的距离，越近越赢。
+- 单次蹬冰和早出手规则由 harness 强制执行，bot 不能绕开。
+
+这部分的文件：
+
+```text
+├── bots/steady-hand.js      # baseline
+├── bots/panic-button.js     # 陪练
+├── lib/headless-game.js     # 120 Hz 无头对局
+├── scripts/run-bot.js       # 单 bot 跑分
+└── scripts/duel.js          # 双 bot 对打
+```
 
 ## 已知限制 / 下一步
 
